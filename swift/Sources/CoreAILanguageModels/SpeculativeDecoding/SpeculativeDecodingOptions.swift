@@ -46,6 +46,24 @@ package enum SpeculativeDecodingOptions {
             + "use --sampling-strategy greedy"
     }
 
+    /// A message naming the settings of `sampling` that change which token is chosen and that
+    /// speculative decoding does not apply, or `nil`. It applies the temperature and the seed; a
+    /// setting that has no effect, such as a repetition penalty of 1, is accepted.
+    package static func samplingProblem(_ sampling: SamplingConfiguration) -> String? {
+        let unsupported = [
+            sampling.isComposite && sampling.topK != nil ? "topK" : nil,
+            sampling.isComposite && sampling.topP.map { $0 < 1 } == true ? "topP" : nil,
+            sampling.isComposite && sampling.minP != nil ? "minP" : nil,
+            sampling.needsRepetitionPenalty ? "repetitionPenalty" : nil,
+            sampling.frequencyPenalty.map { $0 != 0 } == true ? "frequencyPenalty" : nil,
+            sampling.presencePenalty.map { $0 != 0 } == true ? "presencePenalty" : nil,
+            sampling.needsLogitBias ? "logitBias" : nil,
+        ].compactMap { $0 }
+        guard !unsupported.isEmpty else { return nil }
+        return "speculative decoding does not support \(unsupported.joined(separator: ", ")); "
+            + "it samples with the temperature alone"
+    }
+
     /// A message when `--grammar-proposal-max` is outside 0 to ``GrammarConstraint/maxForcedRunLimit``,
     /// or is given without both speculative decoding and `--json-schema`, which are what it applies to.
     package static func grammarProposalProblem(_ limit: Int?, speculating: Bool, hasSchema: Bool) -> String? {

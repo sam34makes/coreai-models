@@ -47,12 +47,38 @@ struct SpeculativeDecodingOptionsTests {
                 == "--video cannot be used with speculative decoding")
     }
 
+    @Test("Sampling settings speculative decoding does not apply are named; those without effect are accepted")
+    func samplingSettings() {
+        func problem(_ sampling: SamplingConfiguration) -> String? {
+            SpeculativeDecodingOptions.samplingProblem(sampling)
+        }
+        #expect(problem(.greedy) == nil)
+        #expect(problem(SamplingConfiguration(temperature: 0.7, seed: 1)) == nil)
+        #expect(problem(SamplingConfiguration(temperature: 0, topK: 5)) == nil)
+        #expect(
+            problem(
+                SamplingConfiguration(
+                    temperature: 0.7, topP: 1, repetitionPenalty: 1, frequencyPenalty: 0, presencePenalty: 0,
+                    logitBias: [:])) == nil)
+
+        #expect(problem(SamplingConfiguration(temperature: 0.7, topK: 5))?.contains("topK") == true)
+        #expect(problem(SamplingConfiguration(temperature: 0.7, topP: 0.9))?.contains("topP") == true)
+        #expect(problem(SamplingConfiguration(temperature: 0.7, minP: 0.1))?.contains("minP") == true)
+        // The penalties and the bias change the argmax too.
+        #expect(
+            problem(
+                SamplingConfiguration(
+                    temperature: 0, repetitionPenalty: 1.3, frequencyPenalty: 0.5, presencePenalty: -0.5,
+                    logitBias: [3: 1]))?
+                .contains("repetitionPenalty, frequencyPenalty, presencePenalty, logitBias") == true)
+    }
+
     @Test("Ignored options are listed in one warning, and nothing is said when there are none")
     func ignoredOptions() throws {
         #expect(SpeculativeDecodingOptions.ignoredWarning(ignored: []) == nil)
         let warning = try #require(
-            SpeculativeDecodingOptions.ignoredWarning(ignored: ["--top-k", "--chunk-size"]))
-        #expect(warning.contains("--top-k, --chunk-size"))
+            SpeculativeDecodingOptions.ignoredWarning(ignored: ["--bucket-size", "--chunk-size"]))
+        #expect(warning.contains("--bucket-size, --chunk-size"))
         #expect(warning.hasPrefix("Warning: speculative decoding ignores"))
     }
 

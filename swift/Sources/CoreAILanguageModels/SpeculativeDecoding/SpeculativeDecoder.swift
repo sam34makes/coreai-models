@@ -210,6 +210,39 @@ package final class SpeculativeDecoder: @unchecked Sendable {
             temperature: temperature, using: &rng, onPrefillReady: onPrefillReady, onToken: onToken)
     }
 
+    /// Run speculative decoding as `sampling` asks: greedy at temperature 0, else sampling at its
+    /// temperature and seed.
+    ///
+    /// - Throws: ``InferenceRuntimeError/invalidArgument(_:)`` when `sampling` has a setting
+    ///   speculative decoding does not apply (see ``SpeculativeDecodingOptions/samplingProblem(_:)``),
+    ///   or when a `constraint` is given without greedy decoding.
+    package func generate(
+        promptTokens: [Int32],
+        maxNewTokens: Int,
+        stopTokenIds: Set<Int32>,
+        sampling: SamplingConfiguration,
+        constraint: GrammarConstraint? = nil,
+        onPrefillReady: (() async throws -> Void)? = nil,
+        onToken: (Int32) -> Void
+    ) async throws -> Stats {
+        if let problem = SpeculativeDecodingOptions.samplingProblem(sampling) {
+            throw InferenceRuntimeError.invalidArgument(problem)
+        }
+        if sampling.isGreedy {
+            return try await generateGreedy(
+                promptTokens: promptTokens, maxNewTokens: maxNewTokens, stopTokenIds: stopTokenIds,
+                constraint: constraint, onPrefillReady: onPrefillReady, onToken: onToken)
+        }
+        guard constraint == nil else {
+            throw InferenceRuntimeError.invalidArgument(
+                "speculative decoding with a grammar requires greedy decoding")
+        }
+        return try await generateSampling(
+            promptTokens: promptTokens, maxNewTokens: maxNewTokens, stopTokenIds: stopTokenIds,
+            temperature: sampling.temperature, seed: sampling.seed, onPrefillReady: onPrefillReady,
+            onToken: onToken)
+    }
+
     // MARK: - Core loop
 
     private func run(

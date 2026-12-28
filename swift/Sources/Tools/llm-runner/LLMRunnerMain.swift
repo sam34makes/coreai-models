@@ -638,6 +638,10 @@ struct LLMRunner: AsyncParsableCommand, Sendable {
                 continuation != nil ? "--continuation" : nil,
                 rawContinuation != nil ? "--raw-continuation" : nil,
                 batchPrototypeRows != nil ? "--batch-prototype" : nil,
+                topK != nil ? "--top-k" : nil,
+                topP != nil ? "--top-p" : nil,
+                minP != nil ? "--min-p" : nil,
+                repetitionPenalty != nil ? "--repetition-penalty" : nil,
             ].compactMap { $0 }
             if let problem = SpeculativeDecodingOptions.unsupportedProblem(used: unsupported) {
                 throw ValidationError(problem)
@@ -903,14 +907,9 @@ struct LLMRunner: AsyncParsableCommand, Sendable {
 
         let useGreedy = samplingStrategy.lowercased() == "greedy" || temperature == 0
 
-        // The speculative path samples with temperature only (or takes the argmax).
+        // The sampling options the speculative path does not apply are refused in `validate()`.
         let ignoredOptions =
             [
-                topK != nil ? "--top-k" : nil,
-                topP != nil ? "--top-p" : nil,
-                minP != nil ? "--min-p" : nil,
-                repetitionPenalty != nil ? "--repetition-penalty" : nil,
-                repetitionPenaltyWindow != nil ? "--repetition-penalty-window" : nil,
                 synchronousSampling ? "--synchronous-sampling" : nil,
                 saveLogits != nil ? "--save-logits" : nil,
                 printLogits ? "--print-logits" : nil,
@@ -1002,17 +1001,10 @@ struct LLMRunner: AsyncParsableCommand, Sendable {
 
         let stats: SpeculativeDecoder.Stats
         do {
-            if useGreedy {
-                stats = try await decoder.generateGreedy(
-                    promptTokens: promptTokensForGen, maxNewTokens: maxTokens,
-                    stopTokenIds: stopTokenIds, constraint: constraint,
-                    onPrefillReady: onPrefillReady, onToken: onToken)
-            } else {
-                stats = try await decoder.generateSampling(
-                    promptTokens: promptTokensForGen, maxNewTokens: maxTokens,
-                    stopTokenIds: stopTokenIds, temperature: temperature, seed: seed,
-                    onPrefillReady: onPrefillReady, onToken: onToken)
-            }
+            stats = try await decoder.generate(
+                promptTokens: promptTokensForGen, maxNewTokens: maxTokens, stopTokenIds: stopTokenIds,
+                sampling: SamplingConfiguration(temperature: useGreedy ? 0 : temperature, seed: seed),
+                constraint: constraint, onPrefillReady: onPrefillReady, onToken: onToken)
         } catch {
             print("\n[spec-decode] error: \(error)  |  reflected: \(String(reflecting: error))")
             throw error

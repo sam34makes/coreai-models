@@ -318,6 +318,24 @@ struct LLMRunnerArgumentTests {
         #expect(unset.imageStrategyIgnoredWarning(tokenMerge: .decoderGather) == nil)
     }
 
+    @Test(
+        "speculative decoding refuses the sampling options it does not apply, naming the option",
+        arguments: [
+            ["--top-k", "5"], ["--top-p", "0.9"], ["--min-p", "0.1"], ["--repetition-penalty", "1.3"],
+        ])
+    func speculativeRefusesSamplingOptions(option: [String]) throws {
+        let plain = ["--model", "bundle", "--prompt", "q"]
+        #expect(throws: Never.self) { try LLMRunner.parse(plain + option) }
+        for mode in [["--speculative"], ["--prompt-lookup"], ["--draft-model", "draft"]] {
+            #expect(throws: Never.self) { try LLMRunner.parse(plain + mode + ["--temperature", "0.5", "--seed", "1"]) }
+            #expect {
+                try LLMRunner.parse(plain + mode + option)
+            } throws: { error in
+                LLMRunner.message(for: error).contains("\(option[0]) cannot be used with speculative decoding")
+            }
+        }
+    }
+
     @Test("speculative decoding refuses a target or draft bundle that declares language.ngram_hash")
     func speculativeRefusesNgramHash() throws {
         let root = FileManager.default.temporaryDirectory.appending(

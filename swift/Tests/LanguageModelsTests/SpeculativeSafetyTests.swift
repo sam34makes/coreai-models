@@ -66,6 +66,48 @@ struct SpeculativeSafetyTests {
         #expect(emitted.allSatisfy { (0..<4).contains($0) })
     }
 
+    @Test("A sampling setting the decoder does not apply throws before any token is emitted")
+    func unsupportedSamplingThrows() async {
+        for sampling in [
+            SamplingConfiguration(temperature: 1, topK: 2),
+            SamplingConfiguration(temperature: 0, repetitionPenalty: 1.3),
+        ] {
+            await #expect(throws: InferenceRuntimeError.self) {
+                _ = try await decoderWithoutDraftLogits(lookup: false).generate(
+                    promptTokens: [0, 1, 2], maxNewTokens: 4, stopTokenIds: [], sampling: sampling,
+                    onToken: { Issue.record("emitted \($0)") })
+            }
+        }
+    }
+
+    @Test("A sampling configuration runs as the greedy or the sampling call it stands for")
+    func samplingConfigurationRuns() async throws {
+        let model = HashModel(vocab: 16, levels: 4, salt: 3)
+        func tokens(_ run: (SpeculativeDecoder, (Int32) -> Void) async throws -> Void) async throws -> [Int32] {
+            var got: [Int32] = []
+            let decoder = SpeculativeDecoder(draft: HashEngine(model: model), target: HashEngine(model: model))
+            try await run(decoder) { got.append($0) }
+            return got
+        }
+        let greedy = try await tokens {
+            _ = try await $0.generateGreedy(promptTokens: [1, 2], maxNewTokens: 12, stopTokenIds: [], onToken: $1)
+        }
+        let sampled = try await tokens {
+            _ = try await $0.generateSampling(
+                promptTokens: [1, 2], maxNewTokens: 12, stopTokenIds: [], temperature: 0.8, seed: 7, onToken: $1)
+        }
+        #expect(greedy.count == 12 && sampled.count == 12)
+        for (sampling, expected) in [
+            (SamplingConfiguration.greedy, greedy), (SamplingConfiguration(temperature: 0.8, seed: 7), sampled),
+        ] {
+            let got = try await tokens {
+                _ = try await $0.generate(
+                    promptTokens: [1, 2], maxNewTokens: 12, stopTokenIds: [], sampling: sampling, onToken: $1)
+            }
+            #expect(got == expected)
+        }
+    }
+
     @Test("Sampling needs a positive finite temperature")
     func samplingTemperatureIsValidated() async {
         let model = HashModel(vocab: 4, levels: 3, salt: 1)
